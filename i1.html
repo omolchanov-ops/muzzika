@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Коллекция — синхронизация с Discogs</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, system-ui, Segoe UI, sans-serif; margin: 0;
+         padding: 1.25rem; background: #f5f5f7; color: #1d1d1f; }
+  .container { max-width: 1400px; margin: 0 auto; }
+  h1 { margin: 0 0 1rem; font-size: 1.5rem; font-weight: 600; }
+
+  .panel { background: #fff; padding: 1rem 1.25rem; border-radius: 14px;
+           box-shadow: 0 1px 3px rgba(0,0,0,.06); margin-bottom: 1rem;
+           display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  .panel input, .panel button, .panel select {
+           padding: .55rem .9rem; border: 1px solid #d2d2d7;
+           border-radius: 8px; font-size: .92rem; font-family: inherit;
+           background: #fff; }
+  .panel button { background: #1d1d1f; color: #fff; border: none; cursor: pointer; }
+  .panel button:hover { background: #333; }
+  .panel button:disabled { background: #aaa; cursor: not-allowed; }
+  .panel button.secondary { background: #fff; color: #1d1d1f; border: 1px solid #d2d2d7; }
+  .panel button.secondary:hover { background: #f5f5f7; }
+  .status { margin-left: auto; font-size: .85rem; color: #6e6e73; }
+
+  #searchInput { flex: 1; min-width: 200px; background: #fff; }
+  #searchInput:focus { outline: 2px solid #1d1d1f; outline-offset: -1px; }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; min-width: 720px; border-collapse: collapse; background: #fff;
+          border-radius: 14px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  th { background: #f5f5f7; font-weight: 600; font-size: .75rem; text-transform: uppercase;
+       letter-spacing: .4px; color: #6e6e73; padding: .8rem .75rem; text-align: left;
+       border-bottom: 1px solid #e5e5ea; white-space: nowrap; }
+  td { padding: .75rem; border-bottom: 1px solid #f0f0f3; vertical-align: top; font-size: .9rem; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover { background: #fafafc; }
+
+  .cover { width: 64px; height: 64px; border-radius: 8px; object-fit: cover;
+           background: #f0f0f3; display: block; }
+  .cover-actions { margin-top: .35rem; display: flex; gap: .3rem; }
+
+  .editable { cursor: pointer; padding: .2rem .35rem; border-radius: 5px;
+              display: inline-block; min-width: 40px; min-height: 1.5em;
+              border: 1px dashed transparent; transition: background .12s; line-height: 1.4; }
+  .editable:hover { background: #f0f0f3; border-color: #d2d2d7; }
+  .editable.edited { background: #fff8e1; border-color: #ffd54f; }
+  .editable.edited::after { content: " ✎"; color: #f57c00; font-size: .75em; }
+  .editable input { border: none; outline: none; background: transparent;
+              font: inherit; width: 100%; min-width: 140px; padding: 0; }
+  .placeholder { color: #999; }
+
+  .format-badge { display: inline-block; font-size: .72rem; font-weight: 600;
+                  padding: .15rem .5rem; border-radius: 100px; background: #e8eaf6;
+                  color: #3949ab; white-space: nowrap; }
+  .format-badge.lp   { background: #e8f5e9; color: #2e7d32; }
+  .format-badge.cd   { background: #e3f2fd; color: #1565c0; }
+  .format-badge.cass { background: #fff3e0; color: #e65100; }
+  .format-badge.other{ background: #f3e5f5; color: #6a1b9a; }
+
+  .small-btn { font-size: .72rem; padding: .25rem .55rem; background: #f0f0f3; border: none;
+               border-radius: 5px; cursor: pointer; color: #555; font-family: inherit; }
+  .small-btn:hover { background: #e0e0e5; }
+
+  .empty { padding: 3rem; text-align: center; color: #999; background: #fff;
+           border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .loader { display: inline-block; width: 14px; height: 14px; border: 2px solid #d2d2d7;
+            border-top-color: #1d1d1f; border-radius: 50%; animation: spin .7s linear infinite;
+            vertical-align: middle; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translate(-50%, 1rem);
+           background: #1d1d1f; color: #fff; padding: .7rem 1.2rem; border-radius: 10px;
+           font-size: .9rem; opacity: 0; pointer-events: none; transition: all .25s; z-index: 100; }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.error { background: #c62828; }
+
+  .sort-badge { display: inline-block; font-size: .65rem; color: #6e6e73;
+                background: #e5e5ea; padding: .1rem .4rem; border-radius: 4px;
+                margin-left: .3rem; font-weight: 500; text-transform: none; letter-spacing: 0; }
+  .initials-badge { display: inline-block; font-size: .65rem; color: #7c4dff;
+                    background: #ede7f6; padding: .1rem .4rem; border-radius: 4px;
+                    margin-left: .3rem; font-weight: 600; letter-spacing: 0;
+                    text-transform: none; }
+
+  @media (max-width: 720px) {
+    body { padding: .75rem; }
+    th, td { padding: .5rem; font-size: .82rem; }
+    .cover { width: 48px; height: 48px; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🎵 Моя коллекция — синхронизация с Discogs</h1>
+
+  <div class="panel">
+    <input id="username" placeholder="Discogs username" style="flex:1; min-width:150px;">
+    <input id="token" type="password" placeholder="Personal Access Token" style="flex:1; min-width:150px;">
+    <button id="loadBtn">🔄 Синхронизировать</button>
+
+    <input id="searchInput" type="search" autocomplete="off"
+           placeholder="🔍 Поиск: исполнитель, альбом, носитель или аббревиатура (pf, мв…)">
+
+    <select id="sortField" title="Поле сортировки">
+      <option value="artist">Сортировка: Исполнитель</option>
+      <option value="album">Сортировка: Альбом</option>
+      <option value="format">Сортировка: Носитель</option>
+    </select>
+
+    <button id="exportBtn" class="secondary" title="Экспорт локальных правок в JSON">📥</button>
+    <button id="importBtn" class="secondary" title="Импорт правок из JSON">📤</button>
+    <input type="file" id="importFile" accept="application/json" hidden>
+    <span class="status" id="status"></span>
+  </div>
+
+  <div id="content">
+    <div class="empty">Введите никнейм и токен, затем нажмите «Синхронизировать».</div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const API = 'https://api.discogs.com';
+const UA  = 'DiscogsCollectionSync/1.0';
+
+const state = {
+  username: '',
+  token: '',
+  items: [],
+  edits: {},
+  sortField: 'artist',
+  query: ''
+};
+
+/* ==================== УТИЛИТЫ ==================== */
+function toast(msg, isError) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show' + (isError ? ' error' : '');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.className = 'toast'; }, 2500);
+}
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+}
+function headers() {
+  return { 'Authorization': `Discogs token=${state.token}`, 'User-Agent': UA };
+}
+
+/* ==================== НОРМАЛИЗАЦИЯ ДЛЯ ПОИСКА ==================== */
+function normSearch(s) {
+  return String(s == null ? '' : s)
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/* ==================== ПОИСК ПО ИНИЦИАЛАМ ==================== */
+const STOP_WORDS = new Set([
+  'the','a','an','and','of','in','on','to','for','with','by','from',
+  'и','в','во','на','с','со','к','ко','по','о','об','от','до','не','но','а','из','у','за'
+]);
+
+function initialsOf(text) {
+  const words = normSearch(text).split(' ').filter(Boolean);
+  if (!words.length) return '';
+  const meaningful = words.filter(w => !STOP_WORDS.has(w));
+  const src = meaningful.length ? meaningful : words;
+  return src.map(w => w[0]).join('');
+}
+
+function matchesInitials(fields, q) {
+  return fields.some(f => {
+    const initials = initialsOf(f);
+    if (!initials) return false;
+    return initials === q || initials.startsWith(q);
+  });
+}
+
+/* ==================== ИЗВЛЕЧЕНИЕ НОСИТЕЛЯ ==================== */
+function extractFormat(bi) {
+  const formats = (bi && bi.formats) || [];
+  const parts = [];
+  formats.forEach(f => {
+    const desc = (f.descriptions || []).find(d =>
+      /^(LP|EP|7"|10"|12"|Single|Maxi|Mini)/i.test(d)
+    );
+    let val = desc || f.name || '';
+    if (val) {
+      val = val
+        .replace(/^lp$/i, 'LP')
+        .replace(/^cd$/i, 'CD')
+        .replace(/^cassette$/i, 'Cassette')
+        .replace(/^vinyl$/i, 'Vinyl');
+      parts.push(val);
+    }
+  });
+  return [...new Set(parts)].join(', ');
+}
+
+function formatClass(val) {
+  const v = (val || '').toLowerCase();
+  if (/\blp\b/.test(v) || v.includes('vinyl')) return 'lp';
+  if (/\bcd\b/.test(v)) return 'cd';
+  if (v.includes('cassette') || v.includes('кассет')) return 'cass';
+  return 'other';
+}
+
+/* ==================== ПОИСК ==================== */
+function itemMatchesQuery(item, q) {
+  if (!q) return true;
+  const bi = item.basic_information || {};
+  const id = item.instance_id;
+
+  const dArtist = (bi.artists || []).map(a => a.name).join(', ');
+  const dAlbum  = bi.title || '';
+  const dFormat = extractFormat(bi);
+
+  const artist = getField(id, 'artist', dArtist);
+  const album  = getField(id, 'album',  dAlbum);
+  const format = getField(id, 'format', dFormat);
+
+  // 1. Обычный поиск по подстроке: все слова должны встречаться
+  const haystack = normSearch([artist, album, format].join(' '));
+  const bySubstring = q.split(' ').every(part => haystack.includes(part));
+  if (bySubstring) return true;
+
+  // 2. Поиск по инициалам: короткий запрос без пробелов
+  const compact = q.replace(/\s+/g, '');
+  if (compact.length >= 1 && compact.length <= 5 && !q.includes(' ')) {
+    const combined = artist + ' ' + album;
+    return matchesInitials([artist, album, combined], compact);
+  }
+
+  return false;
+}
+
+/* ==================== СОРТИРОВКА: ЦИФРЫ → ЛАТИНИЦА → КИРИЛЛИЦА ==================== */
+function firstScript(str) {
+  if (!str) return 4;
+  for (const ch of String(str).trim()) {
+    const c = ch.codePointAt(0);
+    if (c >= 0x30 && c <= 0x39) return 0;                                  // цифры
+    if ((c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A)) return 1;    // латиница
+    if (c >= 0x400 && c <= 0x4FF) return 2;                                // кириллица
+  }
+  return 3;
+}
+
+function compareAlpha(a, b) {
+  a = (a || '').trim();
+  b = (b || '').trim();
+  const sa = firstScript(a);
+  const sb = firstScript(b);
+  if (sa !== sb) return sa - sb;
+
+  if (sa === 0) {
+    const na = parseInt(a, 10);
+    const nb = parseInt(b, 10);
+    if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
+    return a.toLowerCase().localeCompare(b.toLowerCase(), 'en');
+  }
+
+  const na = a.toLowerCase();
+  const nb = b.toLowerCase();
+  if (sa === 2) return na.localeCompare(nb, 'ru');
+  return na.localeCompare(nb, 'en');
+}
+
+function getSortValue(item, field) {
+  const bi = item.basic_information || {};
+  const id = item.instance_id;
+  if (field === 'artist') {
+    return getField(id, 'artist', (bi.artists || []).map(x => x.name).join(', '));
+  }
+  if (field === 'album') {
+    return getField(id, 'album', bi.title || '');
+  }
+  if (field === 'format') {
+    return getField(id, 'format', extractFormat(bi));
+  }
+  return '';
+}
+
+function sortItems(items) {
+  const field = state.sortField;
+  const tiebreak = field === 'artist' ? 'album' : 'artist';
+
+  return [...items].sort((a, b) => {
+    let c = compareAlpha(getSortValue(a, field), getSortValue(b, field));
+    if (c !== 0) return c;
+    return compareAlpha(getSortValue(a, tiebreak), getSortValue(b, tiebreak));
+  });
+}
+
+/* ==================== ХРАНИЛИЩЕ ==================== */
+const editsKey = () => `discogs_edits_${state.username}`;
+
+function loadEdits() {
+  try { state.edits = JSON.parse(localStorage.getItem(editsKey()) || '{}'); }
+  catch (e) { state.edits = {}; }
+}
+function saveEdits() {
+  localStorage.setItem(editsKey(), JSON.stringify(state.edits));
+}
+function getField(id, field, discogsVal) {
+  const e = state.edits[id];
+  return (e && e[field] !== undefined) ? e[field] : discogsVal;
+}
+function isEdited(id, field, discogsVal) {
+  const e = state.edits[id];
+  return !!(e && e[field] !== undefined && e[field] !== discogsVal);
+}
+function setField(id, field, value, discogsVal) {
+  if (value === discogsVal) {
+    if (state.edits[id]) {
+      delete state.edits[id][field];
+      if (!Object.keys(state.edits[id]).length) delete state.edits[id];
+    }
+  } else {
+    if (!state.edits[id]) state.edits[id] = {};
+    state.edits[id][field] = value;
+  }
+  saveEdits();
+}
+
+/* ==================== СИНХРОНИЗАЦИЯ ==================== */
+async function sync() {
+  const username = document.getElementById('username').value.trim();
+  const token    = document.getElementById('token').value.trim();
+  if (!username || !token) return toast('Введите никнейм и токен', true);
+
+  state.username = username;
+  state.token    = token;
+  localStorage.setItem('dg_user', username);
+  localStorage.setItem('dg_token', token);
+  loadEdits();
+
+  const btn = document.getElementById('loadBtn');
+  const statusEl = document.getElementById('status');
+  btn.disabled = true;
+  statusEl.innerHTML = '<span class="loader"></span> Загрузка…';
+
+  try {
+    let all = [], page = 1, pages = 1;
+    while (page <= pages) {
+      const url = `${API}/users/${username}/collection/folders/0/releases`
+                + `?page=${page}&per_page=100&sort=added&sort_order=desc`;
+      const r = await fetch(url, { headers: headers() });
+      if (!r.ok) {
+        const err = await r.json().catch(() => ({}));
+        throw new Error(err.message || `Ошибка ${r.status}`);
+      }
+      const d = await r.json();
+      pages = d.pagination?.pages || 1;
+      all = all.concat(d.releases || []);
+      page++;
+      statusEl.innerHTML = `<span class="loader"></span> Загружено ${all.length} / ${d.pagination?.items ?? '?'}`;
+    }
+    state.items = all;
+    render();
+  } catch (e) {
+    console.error(e);
+    toast(e.message || 'Ошибка загрузки', true);
+    statusEl.textContent = '❌ Ошибка';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ==================== ОТРИСОВКА ==================== */
+function render() {
+  const el = document.getElementById('content');
+  const st = document.getElementById('status');
+
+  if (!state.items.length) {
+    el.innerHTML = '<div class="empty">Коллекция пуста.</div>';
+    return;
+  }
+
+  const q = normSearch(state.query);
+  const filtered = q
+    ? state.items.filter(it => itemMatchesQuery(it, q))
+    : state.items;
+  const sorted = sortItems(filtered);
+
+  const sortLabels = {
+    artist: 'по исполнителю: цифры → латиница → кириллица',
+    album:  'по альбому: цифры → латиница → кириллица',
+    format: 'по носителю: LP → CD → Cassette → …'
+  };
+
+  if (!sorted.length) {
+    el.innerHTML = `<div class="empty">🔍 Ничего не найдено по запросу «${esc(state.query)}».</div>`;
+    st.innerHTML = `0 из ${state.items.length} релизов <span class="sort-badge">${sortLabels[state.sortField]}</span>`;
+    return;
+  }
+
+  let html = `<div class="table-wrap"><table><thead><tr>
+    <th>Изображение диска</th>
+    <th>Исполнитель</th>
+    <th>Альбом</th>
+    <th>Носитель</th>
+  </tr></thead>
+  <tbody>`;
+
+  const compact = q.replace(/\s+/g, '');
+  const initialsMode = q && compact.length >= 1 && compact.length <= 5 && !q.includes(' ');
+
+  sorted.forEach(it => {
+    const bi = it.basic_information || {};
+    const id  = it.instance_id;
+
+    const dArtist = (bi.artists || []).map(a => a.name).join(', ');
+    const dAlbum  = bi.title || '';
+    const dImage  = bi.cover_image || bi.thumb || '';
+    const dFormat = extractFormat(bi);
+
+    const artist  = getField(id, 'artist', dArtist);
+    const album   = getField(id, 'album',  dAlbum);
+    const format  = getField(id, 'format', dFormat);
+    const image   = getField(id, 'image',  dImage);
+
+    const eA = isEdited(id, 'artist', dArtist);
+    const eB = isEdited(id, 'album',  dAlbum);
+    const eF = isEdited(id, 'format', dFormat);
+    const eI = isEdited(id, 'image',  dImage);
+
+    const tip = (orig, edited) => edited ? ` title="Discogs: ${esc(orig)}"` : '';
+
+    let initialsHint = '';
+    if (initialsMode) {
+      const haystack = normSearch([artist, album, format].join(' '));
+      const bySubstring = q.split(' ').every(part => haystack.includes(part));
+      if (!bySubstring && matchesInitials([artist, album, artist + ' ' + album], compact)) {
+        initialsHint = `<span class="initials-badge" title="Совпадение по инициалам">${esc(initialsOf(artist) || initialsOf(album))}</span>`;
+      }
+    }
+
+    html += `<tr data-id="${id}">
+      <td>
+        ${image
+          ? `<img class="cover" src="${esc(image)}" alt="" loading="lazy">`
+          : `<div class="cover"></div>`}
+        <div class="cover-actions">
+          <button class="small-btn" onclick="editImage(${id})">Заменить</button>
+          ${eI ? `<button class="small-btn" onclick="resetField(${id},'image')" title="Вернуть значение Discogs">↺</button>` : ''}
+        </div>
+      </td>
+
+      <td>
+        <div class="editable ${eA ? 'edited' : ''}" data-field="artist" data-orig="${esc(dArtist)}"${tip(dArtist, eA)}
+             onclick="startEdit(this)">${esc(artist) || '<span class="placeholder">—</span>'}</div>${initialsHint}
+      </td>
+
+      <td>
+        <div class="editable ${eB ? 'edited' : ''}" data-field="album" data-orig="${esc(dAlbum)}"${tip(dAlbum, eB)}
+             onclick="startEdit(this)">${esc(album) || '<span class="placeholder">—</span>'}</div>
+      </td>
+
+      <td>
+        <div class="editable ${eF ? 'edited' : ''}" data-field="format" data-orig="${esc(dFormat)}"${tip(dFormat, eF)}
+             onclick="startEdit(this)"><span class="format-badge ${formatClass(format)}">${esc(format) || '—'}</span></div>
+      </td>
+    </tr>`;
+  });
+
+  html += '</tbody></table></div>';
+  el.innerHTML = html;
+
+  const shown = sorted.length;
+  const total = state.items.length;
+  const countText = q ? `${shown} из ${total} релизов` : `${total} релизов`;
+  st.innerHTML = `${countText} <span class="sort-badge">${sortLabels[state.sortField]}</span>`;
+}
+
+/* ==================== РЕДАКТИРОВАНИЕ ПОЛЕЙ ==================== */
+function startEdit(el) {
+  if (el.classList.contains('editing')) return;
+  const field = el.dataset.field;
+
+  let current;
+  if (field === 'format') {
+    const badge = el.querySelector('.format-badge');
+    current = badge ? badge.textContent.trim() : '';
+  } else {
+    current = el.textContent === '—' ? '' : el.textContent.trim();
+    current = current.replace(/\s*✎\s*$/, '');
+  }
+
+  el.classList.add('editing');
+  el.innerHTML = `<input type="text" value="${esc(current)}"
+    onblur="finishEdit(this)"
+    onkeydown="if(event.key==='Enter') this.blur(); if(event.key==='Escape') cancelEdit(this);">`;
+
+  const inp = el.querySelector('input');
+  inp.focus();
+  inp.select();
+}
+
+function cancelEdit(inp) {
+  const el = inp.parentElement;
+  const field = el.dataset.field;
+  const row = el.closest('tr');
+  const id = row.dataset.id;
+  el.classList.remove('editing');
+
+  const orig = el.dataset.orig;
+  const cur = getField(id, field, orig);
+
+  if (field === 'format') {
+    el.innerHTML = `<span class="format-badge ${formatClass(cur)}">${esc(cur) || '—'}</span>`;
+  } else {
+    el.innerHTML = cur ? esc(cur) : '<span class="placeholder">—</span>';
+  }
+  el.classList.toggle('edited', isEdited(id, field, orig));
+}
+
+function finishEdit(inp) {
+  const el = inp.parentElement;
+  const field = el.dataset.field;
+  const row = el.closest('tr');
+  const id = row.dataset.id;
+  const orig = el.dataset.orig || '';
+  const value = inp.value.trim();
+
+  el.classList.remove('editing');
+  setField(id, field, value, orig);
+
+  if (field === 'format') {
+    el.innerHTML = `<span class="format-badge ${formatClass(value)}">${esc(value) || '—'}</span>`;
+  } else {
+    el.innerHTML = value ? esc(value) : '<span class="placeholder">—</span>';
+  }
+  el.classList.toggle('edited', isEdited(id, field, orig));
+}
+
+function resetField(id, field) {
+  if (!state.edits[id] || state.edits[id][field] === undefined) return;
+  delete state.edits[id][field];
+  if (!Object.keys(state.edits[id]).length) delete state.edits[id];
+  saveEdits();
+  render();
+  toast('Возвращено к значению Discogs');
+}
+
+function editImage(id) {
+  const row = document.querySelector(`tr[data-id="${id}"]`);
+  if (!row) return;
+  const orig = state.items.find(x => x.instance_id === id)?.basic_information?.cover_image
+             || state.items.find(x => x.instance_id === id)?.basic_information?.thumb || '';
+  const cur = getField(id, 'image', orig);
+  const url = prompt('URL изображения (пусто — вернуть из Discogs):', cur);
+  if (url === null) return;
+  setField(id, 'image', url.trim(), orig);
+  render();
+}
+
+/* ==================== ЭКСПОРТ / ИМПОРТ ==================== */
+function exportEdits() {
+  if (!Object.keys(state.edits).length) return toast('Нет локальных правок', true);
+  const blob = new Blob([JSON.stringify(state.edits, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `discogs_edits_${state.username || 'export'}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('Экспортировано: ' + Object.keys(state.edits).length + ' записей');
+}
+
+function importEdits(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (typeof data !== 'object' || data === null) throw new Error('Ожидался объект');
+      state.edits = data;
+      saveEdits();
+      render();
+      toast('Импортировано: ' + Object.keys(data).length + ' записей');
+    } catch (err) {
+      toast('Ошибка импорта: ' + err.message, true);
+    }
+  };
+  reader.readAsText(file);
+}
+
+/* ==================== ИНИЦИАЛИЗАЦИЯ ==================== */
+document.getElementById('loadBtn').addEventListener('click', sync);
+document.getElementById('exportBtn').addEventListener('click', exportEdits);
+document.getElementById('importBtn').addEventListener('click', () => document.getElementById('importFile').click());
+document.getElementById('importFile').addEventListener('change', e => {
+  if (e.target.files[0]) importEdits(e.target.files[0]);
+  e.target.value = '';
+});
+document.getElementById('sortField').addEventListener('change', e => {
+  state.sortField = e.target.value;
+  localStorage.setItem('dg_sort', state.sortField);
+  render();
+});
+
+let searchTimer = null;
+document.getElementById('searchInput').addEventListener('input', e => {
+  state.query = e.target.value;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(render, 120);
+});
+
+document.getElementById('username').value = localStorage.getItem('dg_user')  || '';
+document.getElementById('token').value    = localStorage.getItem('dg_token') || '';
+state.sortField = localStorage.getItem('dg_sort') || 'artist';
+document.getElementById('sortField').value = state.sortField;
+</script>
+</body>
+</html>
